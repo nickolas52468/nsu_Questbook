@@ -1,24 +1,42 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  ArrowsClockwise,
   CalendarBlank,
+  CaretRight,
   Check,
   Info,
   Moon,
-  PencilSimple,
   Plus,
   Sun,
   Target,
-  Trash,
   Trophy,
 } from "@phosphor-icons/react";
-import { formatShortDate, getMacroStats, INITIAL_MACROS, TIERS } from "@/lib/data";
-import { MacroIcon } from "@/lib/icons";
-import type { MacroIconKey, MacroObjective, ThemeMode, TierKey } from "@/lib/types";
+import {
+  applyRecurringResets,
+  formatShortDate,
+  getMacroStats,
+  INITIAL_MACROS,
+  macroHasAchievement,
+  RECURRENCE_LABELS,
+  TIERS,
+} from "@/lib/data";
+import type {
+  MacroIconKey,
+  MacroObjective,
+  MacroScheduleType,
+  MicroObjective,
+  RecurrencePeriod,
+  ThemeMode,
+  TierKey,
+} from "@/lib/types";
 import { AchievementsView } from "./AchievementsView";
-import { MacroCircleStrip } from "./MacroCircleStrip";
+import { ContextActionSheet } from "./ContextActionSheet";
 import { MacroModal } from "./MacroModal";
+import { MacroRing } from "./MacroRing";
+import { MicroModal } from "./MicroModal";
 import { OnboardingCarousel } from "./OnboardingCarousel";
 import { XboxToast } from "./XboxToast";
 
@@ -29,27 +47,42 @@ const ONBOARDING_KEY = "nsu_questbook_onboarding_done_v1";
 type TabKey = "goals" | "achievements";
 type TutorialStep = "intro" | "create_macro" | "create_micro" | "done";
 
+type ContextTarget =
+  | { kind: "macro"; macro: MacroObjective }
+  | { kind: "micro"; macroId: string; micro: MicroObjective };
+
+const LONG_PRESS_MS = 500;
+
 export function QuestbookApp() {
   const [hydrated, setHydrated] = useState(false);
   const [mode, setMode] = useState<ThemeMode>("dark");
   const [tab, setTab] = useState<TabKey>("goals");
   const [macros, setMacros] = useState<MacroObjective[]>([]);
-  const [selectedId, setSelectedId] = useState<string>("");
+  const [activeMacroId, setActiveMacroId] = useState<string | null>(null);
   const [tutorialStep, setTutorialStep] = useState<TutorialStep>("intro");
 
   // Quick-add micro state
   const [microTitle, setMicroTitle] = useState("");
   const [microDate, setMicroDate] = useState("");
 
-  // Modal state
-  const [modalOpen, setModalOpen] = useState(false);
+  // Modals
+  const [macroModalOpen, setMacroModalOpen] = useState(false);
   const [editingMacro, setEditingMacro] = useState<MacroObjective | null>(null);
+  const [editingMicro, setEditingMicro] = useState<{
+    macroId: string;
+    micro: MicroObjective;
+  } | null>(null);
 
-  // Xbox Toast state
+  // Context action sheet (right-click / long-press)
+  const [contextTarget, setContextTarget] = useState<ContextTarget | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTriggeredRef = useRef(false);
+
+  // Xbox Toast
   const [toastMacro, setToastMacro] = useState<MacroObjective | null>(null);
   const [toastKey, setToastKey] = useState(0);
 
-  // Load persisted state from localStorage
+  // Load persisted state and apply recurring resets
   useEffect(() => {
     try {
       const savedTheme = window.localStorage.getItem(THEME_KEY);
@@ -63,32 +96,24 @@ export function QuestbookApp() {
       if (savedMacrosRaw) {
         const parsed = JSON.parse(savedMacrosRaw) as MacroObjective[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setMacros(parsed);
-          setSelectedId(parsed[0].id);
-          setTutorialStep(onboardingDone ? "done" : "done");
+          const refreshed = applyRecurringResets(parsed);
+          setMacros(refreshed);
+          setTutorialStep("done");
           return;
         }
       }
 
-      if (onboardingDone) {
-        setMacros([]);
-        setSelectedId("");
-        setTutorialStep("done");
-      } else {
-        setMacros([]);
-        setSelectedId("");
-        setTutorialStep("intro");
-      }
+      setMacros([]);
+      setTutorialStep(onboardingDone ? "done" : "intro");
     } catch {
       setMacros([]);
-      setSelectedId("");
       setTutorialStep("intro");
     } finally {
       setHydrated(true);
     }
   }, []);
 
-  // Persist macros whenever they change after hydration
+  // Persist macros
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -120,7 +145,33 @@ export function QuestbookApp() {
     }
   }, [tutorialStep, hydrated]);
 
-  // Avoid flashing intro or empty state before localStorage is read
+  function clearLongPress() {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }
+
+  function startLongPress(target: ContextTarget) {
+    clearLongPress();
+    longPressTriggeredRef.current = false;
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      setContextTarget(target);
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        navigator.vibrate(15);
+      }
+    }, LONG_PRESS_MS);
+  }
+
+  function consumeLongPressClick(): boolean {
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      return true;
+    }
+    return false;
+  }
+
   if (!hydrated) {
     return (
       <div className="min-h-screen bg-indigo-theme flex items-center justify-center">
@@ -129,7 +180,6 @@ export function QuestbookApp() {
     );
   }
 
-  // First-time presentation carousel
   if (tutorialStep === "intro") {
     return (
       <OnboardingCarousel
@@ -141,7 +191,7 @@ export function QuestbookApp() {
     );
   }
 
-  const selectedMacro = macros.find((m) => m.id === selectedId) ?? macros[0] ?? null;
+  const activeMacro = activeMacroId ? macros.find((m) => m.id === activeMacroId) ?? null : null;
   const surface = mode === "dark" ? "acrylic-dark" : "acrylic-gray";
   const surfaceStrong = mode === "dark" ? "acrylic-dark-strong" : "acrylic-gray-strong";
 
@@ -162,7 +212,7 @@ export function QuestbookApp() {
         );
         const updated = { ...m, micros: nextMicros };
         const isNowDone = getMacroStats(updated).completed;
-        if (!wasDone && isNowDone) {
+        if (!wasDone && isNowDone && macroHasAchievement(updated)) {
           unlockedMacro = updated;
         }
         return updated;
@@ -184,13 +234,31 @@ export function QuestbookApp() {
     );
   }
 
+  function handleSaveMicro(payload: { id: string; title: string; date?: string }) {
+    if (!editingMicro) return;
+    setMacros((prev) =>
+      prev.map((m) =>
+        m.id === editingMicro.macroId
+          ? {
+              ...m,
+              micros: m.micros.map((item) =>
+                item.id === payload.id
+                  ? { ...item, title: payload.title, date: payload.date }
+                  : item
+              ),
+            }
+          : m
+      )
+    );
+  }
+
   function handleAddMicro(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedMacro) return;
+    if (!activeMacro) return;
     const trimmed = microTitle.trim();
     if (!trimmed) return;
 
-    const newMicro = {
+    const newMicro: MicroObjective = {
       id: `micro-${Date.now()}`,
       title: trimmed,
       done: false,
@@ -199,7 +267,7 @@ export function QuestbookApp() {
 
     setMacros((prev) =>
       prev.map((m) =>
-        m.id === selectedMacro.id ? { ...m, micros: [...m.micros, newMicro] } : m
+        m.id === activeMacro.id ? { ...m, micros: [...m.micros, newMicro] } : m
       )
     );
     setMicroTitle("");
@@ -216,7 +284,10 @@ export function QuestbookApp() {
     icon: MacroIconKey;
     color: string;
     tier: TierKey;
+    hasAchievement: boolean;
+    scheduleType: MacroScheduleType;
     dueDate?: string;
+    recurrence?: RecurrencePeriod;
   }) {
     if (payload.id) {
       setMacros((prev) =>
@@ -228,7 +299,14 @@ export function QuestbookApp() {
                 icon: payload.icon,
                 color: payload.color,
                 tier: payload.tier,
+                hasAchievement: payload.hasAchievement,
+                scheduleType: payload.scheduleType,
                 dueDate: payload.dueDate,
+                recurrence: payload.recurrence,
+                lastResetAt:
+                  payload.scheduleType === "recurring"
+                    ? m.lastResetAt ?? new Date().toISOString()
+                    : undefined,
               }
             : m
         )
@@ -243,35 +321,59 @@ export function QuestbookApp() {
       icon: payload.icon,
       color: payload.color,
       tier: payload.tier,
+      hasAchievement: payload.hasAchievement,
+      scheduleType: payload.scheduleType,
       dueDate: payload.dueDate,
+      recurrence: payload.recurrence,
+      lastResetAt: payload.scheduleType === "recurring" ? new Date().toISOString() : undefined,
       micros: [],
     };
 
     setMacros((prev) => [...prev, newMacro]);
-    setSelectedId(newId);
     setTab("goals");
 
     if (tutorialStep === "create_macro") {
+      setActiveMacroId(newId);
       setTutorialStep("create_micro");
     }
   }
 
   function handleDeleteMacro(macroId: string) {
-    const remaining = macros.filter((m) => m.id !== macroId);
-    setMacros(remaining);
-    if (selectedId === macroId) {
-      setSelectedId(remaining[0]?.id ?? "");
+    setMacros((prev) => prev.filter((m) => m.id !== macroId));
+    if (activeMacroId === macroId) {
+      setActiveMacroId(null);
     }
   }
 
   function handleLoadExamples() {
-    setMacros(INITIAL_MACROS);
-    setSelectedId(INITIAL_MACROS[0].id);
+    setMacros(applyRecurringResets(INITIAL_MACROS));
+    setActiveMacroId(null);
     setTutorialStep("done");
   }
 
-  const selectedStats = selectedMacro ? getMacroStats(selectedMacro) : null;
-  const selectedTier = selectedMacro ? TIERS[selectedMacro.tier] : null;
+  function renderScheduleBadge(macro: MacroObjective) {
+    if (macro.scheduleType === "recurring" && macro.recurrence) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-white/10 opacity-80">
+          <ArrowsClockwise size={11} weight="bold" />
+          {RECURRENCE_LABELS[macro.recurrence]}
+        </span>
+      );
+    }
+    if (macro.dueDate) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-white/10 opacity-75">
+          <CalendarBlank size={11} />
+          {formatShortDate(macro.dueDate)}
+        </span>
+      );
+    }
+    return null;
+  }
+
+  const activeStats = activeMacro ? getMacroStats(activeMacro) : null;
+  const activeTier = activeMacro ? TIERS[activeMacro.tier] : null;
+  const showDetail = tab === "goals" && activeMacro !== null;
 
   return (
     <div
@@ -280,28 +382,40 @@ export function QuestbookApp() {
       }`}
     >
       <main className="mx-auto w-full max-w-[460px] min-h-screen relative pb-28 pt-6 flex flex-col gap-5">
-        {/* Minimal Header */}
-        <header className="flex items-center justify-between px-5">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight leading-none">Questbook</h1>
-            <p className="text-xs opacity-65 mt-1 tabular-nums">
-              {macros.length === 0
-                ? "Nenhum macro-objetivo ainda"
-                : `${macros.length} macro-objetivo${macros.length > 1 ? "s" : ""} ativo${
-                    macros.length > 1 ? "s" : ""
-                  }`}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
+        {/* Header */}
+        <header className="flex items-center justify-between px-5 gap-3">
+          {showDetail ? (
             <button
               type="button"
-              onClick={() => setTutorialStep("intro")}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition active:scale-95 ${surface}`}
-              title="Ver apresentação e tutorial"
-              aria-label="Ver apresentação e tutorial"
+              onClick={() => setActiveMacroId(null)}
+              className={`h-10 px-3.5 rounded-full flex items-center gap-1.5 text-xs font-medium transition active:scale-95 ${surface}`}
             >
-              <Info size={18} weight="duotone" />
+              <ArrowLeft size={16} weight="bold" />
+              Voltar
             </button>
+          ) : (
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight leading-none">Questbook</h1>
+              <p className="text-xs opacity-65 mt-1 tabular-nums">
+                {macros.length === 0
+                  ? "Nenhum macro-objetivo ainda"
+                  : `${macros.length} macro-objetivo${macros.length > 1 ? "s" : ""}`}
+              </p>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 shrink-0">
+            {!showDetail && (
+              <button
+                type="button"
+                onClick={() => setTutorialStep("intro")}
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition active:scale-95 ${surface}`}
+                title="Ver apresentação e tutorial"
+                aria-label="Ver apresentação e tutorial"
+              >
+                <Info size={18} weight="duotone" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMode((prev) => (prev === "dark" ? "gray" : "dark"))}
@@ -311,25 +425,27 @@ export function QuestbookApp() {
             >
               {mode === "dark" ? <Sun size={18} weight="duotone" /> : <Moon size={18} weight="duotone" />}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingMacro(null);
-                setModalOpen(true);
-              }}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition active:scale-95 ${surface} ${
-                tutorialStep === "create_macro" ? "coach-highlight" : ""
-              }`}
-              title="Novo macro-objetivo"
-              aria-label="Novo macro-objetivo"
-            >
-              <Plus size={18} weight="bold" />
-            </button>
+            {!showDetail && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingMacro(null);
+                  setModalOpenWithMacro();
+                }}
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition active:scale-95 ${surface} ${
+                  tutorialStep === "create_macro" ? "coach-highlight" : ""
+                }`}
+                title="Novo macro-objetivo"
+                aria-label="Novo macro-objetivo"
+              >
+                <Plus size={18} weight="bold" />
+              </button>
+            )}
           </div>
         </header>
 
         {/* Guided Tutorial Banners */}
-        {tutorialStep === "create_macro" && tab === "goals" && (
+        {tutorialStep === "create_macro" && tab === "goals" && !showDetail && (
           <section className="px-5">
             <div className={`rounded-[24px] p-4 space-y-2.5 border border-sky-400/50 ${surfaceStrong}`}>
               <div className="flex items-center justify-between gap-2">
@@ -345,13 +461,13 @@ export function QuestbookApp() {
                 </button>
               </div>
               <p className="text-sm font-medium leading-snug">
-                Crie seu primeiro <strong>macro-objetivo</strong> escolhendo ícone, cor e dificuldade.
+                Crie seu primeiro <strong>macro-objetivo</strong> (com data final ou recorrente, e conquista opcional).
               </p>
               <button
                 type="button"
                 onClick={() => {
                   setEditingMacro(null);
-                  setModalOpen(true);
+                  setMacroModalOpen(true);
                 }}
                 className={`px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition active:scale-95 ${
                   mode === "dark" ? "bg-white text-indigo-950" : "bg-indigo-950 text-white"
@@ -364,7 +480,7 @@ export function QuestbookApp() {
           </section>
         )}
 
-        {tutorialStep === "create_micro" && tab === "goals" && (
+        {tutorialStep === "create_micro" && showDetail && (
           <section className="px-5">
             <div className={`rounded-[24px] p-4 space-y-1.5 border border-sky-400/50 ${surfaceStrong}`}>
               <div className="flex items-center justify-between gap-2">
@@ -380,30 +496,199 @@ export function QuestbookApp() {
                 </button>
               </div>
               <p className="text-sm font-medium leading-snug">
-                Agora adicione um <strong>micro-objetivo</strong> no campo destacado abaixo. A data de conclusão é opcional.
+                Adicione um <strong>micro-objetivo</strong> abaixo. Dica: segure ou clique com o botão direito em qualquer item para editar ou apagar.
               </p>
             </div>
           </section>
         )}
 
         {tab === "goals" ? (
-          <div className="space-y-5">
-            {/* Horizontal Macro Circles Strip (WhatsApp Status style) */}
-            <MacroCircleStrip
-              macros={macros}
-              selectedId={selectedMacro?.id ?? ""}
-              mode={mode}
-              highlightAdd={tutorialStep === "create_macro"}
-              onSelect={(id) => setSelectedId(id)}
-              onCreateNew={() => {
-                setEditingMacro(null);
-                setModalOpen(true);
-              }}
-            />
+          showDetail && activeMacro && activeStats && activeTier ? (
+            /* Macro Detail Page with Micro-objectives */
+            <div className="px-5 space-y-5">
+              {/* Macro Summary Card (also supports right-click / long-press to edit/delete) */}
+              <section
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setContextTarget({ kind: "macro", macro: activeMacro });
+                }}
+                onTouchStart={() => startLongPress({ kind: "macro", macro: activeMacro })}
+                onTouchEnd={clearLongPress}
+                onTouchMove={clearLongPress}
+                onTouchCancel={clearLongPress}
+                className={`rounded-[28px] p-5 relative overflow-hidden space-y-4 select-none ${surfaceStrong}`}
+              >
+                <div
+                  className="absolute -top-12 -right-12 w-36 h-36 rounded-full blur-2xl pointer-events-none"
+                  style={{ background: `${activeMacro.color}36` }}
+                />
+                <div className="relative z-10 flex items-center gap-4">
+                  <MacroRing
+                    icon={activeMacro.icon}
+                    color={activeMacro.color}
+                    pct={activeStats.pct}
+                    mode={mode}
+                    size={72}
+                    completedBadgeColor={
+                      activeStats.completed && macroHasAchievement(activeMacro)
+                        ? activeTier.color
+                        : undefined
+                    }
+                  />
 
-            {/* Empty State when there are no macros */}
-            {macros.length === 0 ? (
-              <section className="px-5">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {macroHasAchievement(activeMacro) && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                          style={{
+                            color: activeTier.color,
+                            background: activeTier.bg,
+                            borderColor: activeTier.border,
+                          }}
+                        >
+                          <Trophy size={11} weight="fill" />
+                          {activeTier.label}
+                        </span>
+                      )}
+                      {renderScheduleBadge(activeMacro)}
+                    </div>
+                    <h2 className="text-xl font-semibold leading-tight truncate">
+                      {activeMacro.title}
+                    </h2>
+                    <div className="text-xs opacity-65 tabular-nums">
+                      {activeStats.done} de {activeStats.total} concluído{activeStats.done === 1 ? "" : "s"} • {activeStats.pct}%
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Micro-objectives list */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-wider opacity-60 font-medium">
+                    Micro-objetivos
+                  </span>
+                  <span className="text-[11px] opacity-50">
+                    Toque longo / clique direito para opções
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {activeMacro.micros.length === 0 ? (
+                    <div className={`rounded-[22px] p-5 text-center text-xs opacity-70 ${surface}`}>
+                      Nenhum micro-objetivo ainda. Adicione o primeiro passo abaixo.
+                    </div>
+                  ) : (
+                    activeMacro.micros.map((micro) => (
+                      <div
+                        key={micro.id}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setContextTarget({
+                            kind: "micro",
+                            macroId: activeMacro.id,
+                            micro,
+                          });
+                        }}
+                        onTouchStart={() =>
+                          startLongPress({
+                            kind: "micro",
+                            macroId: activeMacro.id,
+                            micro,
+                          })
+                        }
+                        onTouchEnd={clearLongPress}
+                        onTouchMove={clearLongPress}
+                        onTouchCancel={clearLongPress}
+                        onClick={() => {
+                          if (consumeLongPressClick()) return;
+                          handleToggleMicro(activeMacro.id, micro.id);
+                        }}
+                        className={`rounded-[22px] p-3.5 flex items-center gap-3 transition-all cursor-pointer select-none active:scale-[0.99] ${surface}`}
+                      >
+                        <div
+                          className="w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-all"
+                          style={
+                            micro.done
+                              ? {
+                                  background: activeMacro.color,
+                                  borderColor: "transparent",
+                                  color: "#0b1026",
+                                }
+                              : {
+                                  borderColor:
+                                    mode === "dark"
+                                      ? "rgba(255,255,255,0.32)"
+                                      : "rgba(20,24,43,0.28)",
+                                  background:
+                                    mode === "dark"
+                                      ? "rgba(51,51,51,0.20)"
+                                      : "rgba(204,204,204,0.20)",
+                                }
+                          }
+                        >
+                          {micro.done && <Check size={12} weight="bold" />}
+                        </div>
+
+                        <span
+                          className={`flex-1 min-w-0 text-sm leading-snug ${
+                            micro.done ? "line-through opacity-50" : "font-medium"
+                          }`}
+                        >
+                          {micro.title}
+                        </span>
+
+                        {micro.date && (
+                          <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-white/10 opacity-75 shrink-0">
+                            <CalendarBlank size={11} />
+                            {formatShortDate(micro.date)}
+                          </span>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Quick-add micro-objective form */}
+                <form
+                  onSubmit={handleAddMicro}
+                  className={`rounded-[24px] p-2.5 pl-4 flex items-center gap-2 ${surface} ${
+                    tutorialStep === "create_micro" ? "coach-highlight" : ""
+                  }`}
+                >
+                  <input
+                    type="text"
+                    value={microTitle}
+                    onChange={(e) => setMicroTitle(e.target.value)}
+                    placeholder="Adicionar micro-objetivo..."
+                    className="flex-1 min-w-0 bg-transparent text-xs outline-none placeholder:opacity-55"
+                    autoFocus={tutorialStep === "create_micro"}
+                  />
+                  <input
+                    type="date"
+                    value={microDate}
+                    onChange={(e) => setMicroDate(e.target.value)}
+                    className="w-[104px] bg-transparent text-[11px] opacity-70 outline-none shrink-0"
+                    title="Data opcional de conclusão"
+                    aria-label="Data opcional de conclusão"
+                  />
+                  <button
+                    type="submit"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition ${
+                      mode === "dark" ? "bg-white text-indigo-950" : "bg-indigo-950 text-white"
+                    }`}
+                    aria-label="Adicionar micro-objetivo"
+                  >
+                    <Plus size={14} weight="bold" />
+                  </button>
+                </form>
+              </section>
+            </div>
+          ) : (
+            /* Vertical Scroll List of Macro Cards */
+            <div className="px-5 space-y-3">
+              {macros.length === 0 ? (
                 <div className={`rounded-[28px] p-6 text-center space-y-4 ${surfaceStrong}`}>
                   <div className="w-16 h-16 mx-auto rounded-full flex items-center justify-center bg-sky-400/15 text-sky-300 border border-sky-400/35">
                     <Target size={32} weight="duotone" />
@@ -419,7 +704,7 @@ export function QuestbookApp() {
                       type="button"
                       onClick={() => {
                         setEditingMacro(null);
-                        setModalOpen(true);
+                        setMacroModalOpen(true);
                       }}
                       className={`w-full py-3 rounded-full text-sm font-semibold active:scale-[0.98] transition ${
                         mode === "dark" ? "bg-white text-indigo-950" : "bg-indigo-950 text-white"
@@ -436,230 +721,101 @@ export function QuestbookApp() {
                     </button>
                   </div>
                 </div>
-              </section>
-            ) : (
-              <>
-                {/* Selected Macro Summary Card */}
-                {selectedMacro && selectedStats && selectedTier && (
-                  <section className="px-5">
-                    <div className={`rounded-[28px] p-5 relative overflow-hidden space-y-4 ${surfaceStrong}`}>
-                      <div
-                        className="absolute -top-12 -right-12 w-36 h-36 rounded-full blur-2xl pointer-events-none"
-                        style={{ background: `${selectedMacro.color}36` }}
-                      />
-                      <div className="relative z-10 flex items-center gap-4">
-                        <div
-                          className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border"
-                          style={{
-                            background: `${selectedMacro.color}22`,
-                            color: selectedMacro.color,
-                            borderColor: `${selectedMacro.color}48`,
-                          }}
-                        >
-                          <MacroIcon name={selectedMacro.icon} size={24} weight="duotone" />
-                        </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs uppercase tracking-wider opacity-60 font-medium">
+                      Seus Macros
+                    </span>
+                    <span className="text-[11px] opacity-50">
+                      Toque longo / clique direito
+                    </span>
+                  </div>
 
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[11px] font-medium border"
-                              style={{
-                                color: selectedTier.color,
-                                background: selectedTier.bg,
-                                borderColor: selectedTier.border,
-                              }}
-                            >
-                              {selectedTier.label}
-                            </span>
-                            {selectedMacro.dueDate ? (
-                              <span className="inline-flex items-center gap-1 text-xs opacity-70">
-                                <CalendarBlank size={12} />
-                                {formatShortDate(selectedMacro.dueDate)}
-                              </span>
-                            ) : (
-                              <span className="text-xs opacity-50">Sem prazo</span>
-                            )}
-                          </div>
-                          <h2 className="text-lg font-semibold leading-tight mt-1 truncate">
-                            {selectedMacro.title}
-                          </h2>
-                        </div>
+                  {macros.map((macro) => {
+                    const stats = getMacroStats(macro);
+                    const tier = TIERS[macro.tier];
+                    const withAchievement = macroHasAchievement(macro);
 
-                        <div className="text-right shrink-0">
-                          <div
-                            className="text-xl font-semibold font-mono tabular-nums"
-                            style={{ color: selectedMacro.color }}
-                          >
-                            {selectedStats.pct}%
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Subtle progress bar + actions */}
-                      <div className="relative z-10 flex items-center justify-between gap-3 pt-1">
-                        <div className="flex-1 h-1.5 rounded-full bg-black/20 overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all duration-500"
-                            style={{
-                              width: `${selectedStats.pct}%`,
-                              background: selectedMacro.color,
-                            }}
-                          />
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingMacro(selectedMacro);
-                              setModalOpen(true);
-                            }}
-                            className="w-7 h-7 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 transition"
-                            title="Editar macro"
-                            aria-label="Editar macro"
-                          >
-                            <PencilSimple size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteMacro(selectedMacro.id)}
-                            className="w-7 h-7 rounded-full flex items-center justify-center bg-white/10 hover:bg-rose-500/30 transition"
-                            title="Remover macro"
-                            aria-label="Remover macro"
-                          >
-                            <Trash size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-                )}
-
-                {/* Micro-objectives list */}
-                {selectedMacro && selectedStats && (
-                  <section className="px-5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs uppercase tracking-wider opacity-60 font-medium">
-                        Micro-objetivos
-                      </span>
-                      <span className="text-xs font-mono opacity-75 tabular-nums">
-                        {selectedStats.done}/{selectedStats.total}
-                      </span>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {selectedMacro.micros.length === 0 ? (
-                        <div className={`rounded-[22px] p-5 text-center text-xs opacity-70 ${surface}`}>
-                          Nenhum micro-objetivo ainda. Adicione o primeiro passo abaixo.
-                        </div>
-                      ) : (
-                        selectedMacro.micros.map((micro) => (
-                          <div
-                            key={micro.id}
-                            className={`rounded-[22px] p-3.5 flex items-center gap-3 transition-all ${surface}`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleToggleMicro(selectedMacro.id, micro.id)}
-                              className="w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-all active:scale-90"
-                              style={
-                                micro.done
-                                  ? {
-                                      background: selectedMacro.color,
-                                      borderColor: "transparent",
-                                      color: "#0b1026",
-                                    }
-                                  : {
-                                      borderColor:
-                                        mode === "dark"
-                                          ? "rgba(255,255,255,0.32)"
-                                          : "rgba(20,24,43,0.28)",
-                                      background:
-                                        mode === "dark"
-                                          ? "rgba(51,51,51,0.20)"
-                                          : "rgba(204,204,204,0.20)",
-                                    }
-                              }
-                              aria-label={micro.done ? "Desmarcar objetivo" : "Concluir objetivo"}
-                            >
-                              {micro.done && <Check size={12} weight="bold" />}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleToggleMicro(selectedMacro.id, micro.id)}
-                              className={`flex-1 min-w-0 text-left text-sm leading-snug ${
-                                micro.done ? "line-through opacity-50" : "font-medium"
-                              }`}
-                            >
-                              {micro.title}
-                            </button>
-
-                            {micro.date && (
-                              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-white/10 opacity-75 shrink-0">
-                                <CalendarBlank size={11} />
-                                {formatShortDate(micro.date)}
-                              </span>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteMicro(selectedMacro.id, micro.id)}
-                              className="opacity-40 hover:opacity-90 transition p-1 shrink-0"
-                              title="Excluir micro-objetivo"
-                              aria-label="Excluir micro-objetivo"
-                            >
-                              <Trash size={14} />
-                            </button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-
-                    {/* Quick-add micro-objective form */}
-                    <form
-                      onSubmit={handleAddMicro}
-                      className={`rounded-[24px] p-2.5 pl-4 flex items-center gap-2 ${surface} ${
-                        tutorialStep === "create_micro" ? "coach-highlight" : ""
-                      }`}
-                    >
-                      <input
-                        type="text"
-                        value={microTitle}
-                        onChange={(e) => setMicroTitle(e.target.value)}
-                        placeholder="Adicionar micro-objetivo..."
-                        className="flex-1 min-w-0 bg-transparent text-xs outline-none placeholder:opacity-55"
-                        autoFocus={tutorialStep === "create_micro"}
-                      />
-                      <input
-                        type="date"
-                        value={microDate}
-                        onChange={(e) => setMicroDate(e.target.value)}
-                        className="w-[104px] bg-transparent text-[11px] opacity-70 outline-none shrink-0"
-                        title="Data opcional de conclusão"
-                        aria-label="Data opcional de conclusão"
-                      />
+                    return (
                       <button
-                        type="submit"
-                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition ${
-                          mode === "dark" ? "bg-white text-indigo-950" : "bg-indigo-950 text-white"
-                        }`}
-                        aria-label="Adicionar micro-objetivo"
+                        key={macro.id}
+                        type="button"
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setContextTarget({ kind: "macro", macro });
+                        }}
+                        onTouchStart={() => startLongPress({ kind: "macro", macro })}
+                        onTouchEnd={clearLongPress}
+                        onTouchMove={clearLongPress}
+                        onTouchCancel={clearLongPress}
+                        onClick={() => {
+                          if (consumeLongPressClick()) return;
+                          setActiveMacroId(macro.id);
+                        }}
+                        className={`w-full text-left rounded-[26px] p-4 flex items-center gap-4 transition-all active:scale-[0.98] select-none ${surface}`}
                       >
-                        <Plus size={14} weight="bold" />
+                        {/* Left: Circular fill + Phosphor icon */}
+                        <MacroRing
+                          icon={macro.icon}
+                          color={macro.color}
+                          pct={stats.pct}
+                          mode={mode}
+                          size={64}
+                          completedBadgeColor={
+                            stats.completed && withAchievement ? tier.color : undefined
+                          }
+                        />
+
+                        {/* Right: Title & Metadata */}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-base font-semibold leading-tight truncate">
+                            {macro.title}
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {withAchievement && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border"
+                                style={{
+                                  color: tier.color,
+                                  background: tier.bg,
+                                  borderColor: tier.border,
+                                }}
+                              >
+                                <Trophy size={10} weight="fill" />
+                                {tier.label}
+                              </span>
+                            )}
+                            {renderScheduleBadge(macro)}
+                          </div>
+                          <div className="text-xs opacity-60 tabular-nums">
+                            {stats.done}/{stats.total} micro-objetivo{stats.total === 1 ? "" : "s"}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <span
+                            className="text-sm font-semibold font-mono tabular-nums"
+                            style={{ color: macro.color }}
+                          >
+                            {stats.pct}%
+                          </span>
+                          <CaretRight size={15} className="opacity-45" />
+                        </div>
                       </button>
-                    </form>
-                  </section>
-                )}
-              </>
-            )}
-          </div>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          )
         ) : (
           <AchievementsView
             macros={macros}
             mode={mode}
             onPreviewToast={triggerXboxToast}
             onSelectMacro={(id) => {
-              setSelectedId(id);
+              setActiveMacroId(id);
               setTab("goals");
             }}
           />
@@ -669,13 +825,57 @@ export function QuestbookApp() {
       {/* Xbox-style Achievement Unlock Toast */}
       <XboxToast macro={toastMacro} triggerKey={toastKey} />
 
+      {/* Right-click / Long-press Context Menu */}
+      <ContextActionSheet
+        open={contextTarget !== null}
+        title={
+          contextTarget?.kind === "macro"
+            ? contextTarget.macro.title
+            : contextTarget?.micro.title ?? ""
+        }
+        subtitle={
+          contextTarget?.kind === "macro" ? "Macro-objetivo" : "Micro-objetivo"
+        }
+        mode={mode}
+        onClose={() => setContextTarget(null)}
+        onEdit={() => {
+          if (!contextTarget) return;
+          if (contextTarget.kind === "macro") {
+            setEditingMacro(contextTarget.macro);
+            setMacroModalOpen(true);
+          } else {
+            setEditingMicro({
+              macroId: contextTarget.macroId,
+              micro: contextTarget.micro,
+            });
+          }
+        }}
+        onDelete={() => {
+          if (!contextTarget) return;
+          if (contextTarget.kind === "macro") {
+            handleDeleteMacro(contextTarget.macro.id);
+          } else {
+            handleDeleteMicro(contextTarget.macroId, contextTarget.micro.id);
+          }
+        }}
+      />
+
       {/* Create / Edit Macro Modal */}
       <MacroModal
-        open={modalOpen}
+        open={macroModalOpen}
         mode={mode}
         editingMacro={editingMacro}
-        onClose={() => setModalOpen(false)}
+        onClose={() => setMacroModalOpen(false)}
         onSave={handleSaveMacro}
+      />
+
+      {/* Edit Micro Modal */}
+      <MicroModal
+        open={editingMicro !== null}
+        mode={mode}
+        micro={editingMicro?.micro ?? null}
+        onClose={() => setEditingMicro(null)}
+        onSave={handleSaveMicro}
       />
 
       {/* Floating Acrylic Bottom Navigation */}
@@ -713,4 +913,8 @@ export function QuestbookApp() {
       </div>
     </div>
   );
+
+  function setModalOpenWithMacro() {
+    setMacroModalOpen(true);
+  }
 }

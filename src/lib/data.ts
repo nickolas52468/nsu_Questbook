@@ -1,4 +1,4 @@
-import type { MacroObjective, TierKey, TierMeta } from "./types";
+import type { MacroObjective, RecurrencePeriod, TierKey, TierMeta } from "./types";
 
 export const TIER_ORDER: TierKey[] = ["Platina", "Ouro", "Prata", "Bronze", "Ferro"];
 
@@ -45,6 +45,12 @@ export const TIERS: Record<TierKey, TierMeta> = {
   },
 };
 
+export const RECURRENCE_LABELS: Record<RecurrencePeriod, string> = {
+  daily: "Diário",
+  weekly: "Semanal",
+  monthly: "Mensal",
+};
+
 export const MACRO_COLORS = [
   "#38bdf8",
   "#a78bfa",
@@ -63,6 +69,8 @@ export const INITIAL_MACROS: MacroObjective[] = [
     icon: "gamepad",
     color: "#38bdf8",
     tier: "Platina",
+    hasAchievement: true,
+    scheduleType: "deadline",
     dueDate: "2027-03-15",
     micros: [
       { id: "m-1", title: "Definir mecânica principal", done: true, date: "2027-01-05" },
@@ -78,6 +86,8 @@ export const INITIAL_MACROS: MacroObjective[] = [
     icon: "rocket",
     color: "#a78bfa",
     tier: "Ouro",
+    hasAchievement: true,
+    scheduleType: "deadline",
     dueDate: "2027-02-01",
     micros: [
       { id: "m-6", title: "Aprovar conceito visual", done: true, date: "2027-01-02" },
@@ -87,13 +97,17 @@ export const INITIAL_MACROS: MacroObjective[] = [
   },
   {
     id: "macro-habit",
-    title: "Constância",
+    title: "Constância Diária",
     icon: "flame",
     color: "#f472b6",
     tier: "Bronze",
+    hasAchievement: false,
+    scheduleType: "recurring",
+    recurrence: "daily",
+    lastResetAt: new Date().toISOString(),
     micros: [
       { id: "m-9", title: "30 min de estudo focado", done: true },
-      { id: "m-10", title: "Revisar metas da semana", done: true },
+      { id: "m-10", title: "Revisar metas do dia", done: false },
     ],
   },
   {
@@ -102,6 +116,8 @@ export const INITIAL_MACROS: MacroObjective[] = [
     icon: "code",
     color: "#34d399",
     tier: "Prata",
+    hasAchievement: true,
+    scheduleType: "deadline",
     dueDate: "2027-02-20",
     micros: [
       { id: "m-11", title: "Entender UV e ruído procedural", done: true },
@@ -111,12 +127,16 @@ export const INITIAL_MACROS: MacroObjective[] = [
   },
   {
     id: "macro-read",
-    title: "Leitura",
+    title: "Leitura Semanal",
     icon: "book",
     color: "#fbbf24",
     tier: "Ferro",
+    hasAchievement: true,
+    scheduleType: "recurring",
+    recurrence: "weekly",
+    lastResetAt: new Date().toISOString(),
     micros: [
-      { id: "m-14", title: "Ler capítulo 1", done: false, date: "2027-01-09" },
+      { id: "m-14", title: "Ler capítulo da semana", done: false },
       { id: "m-15", title: "Anotar principais ideias", done: false },
     ],
   },
@@ -139,4 +159,51 @@ export function getMacroStats(macro: MacroObjective) {
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   const completed = total > 0 && done === total;
   return { total, done, pct, completed };
+}
+
+export function macroHasAchievement(macro: MacroObjective): boolean {
+  return macro.hasAchievement !== false;
+}
+
+function getPeriodKey(date: Date, period: RecurrencePeriod): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  if (period === "daily") return `${y}-${m}-${d}`;
+  if (period === "monthly") return `${y}-${m}`;
+
+  // Weekly key based on Monday start of local week
+  const weekStart = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = weekStart.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  weekStart.setDate(weekStart.getDate() + diff);
+  return `${weekStart.getFullYear()}-${String(weekStart.getMonth() + 1).padStart(2, "0")}-${String(
+    weekStart.getDate()
+  ).padStart(2, "0")}`;
+}
+
+/**
+ * Resets all micros of recurring macros when the scheduled period has rolled over.
+ */
+export function applyRecurringResets(macros: MacroObjective[], now = new Date()): MacroObjective[] {
+  return macros.map((macro) => {
+    if (macro.scheduleType !== "recurring" || !macro.recurrence) return macro;
+    if (!macro.lastResetAt) {
+      return { ...macro, lastResetAt: now.toISOString() };
+    }
+    const lastDate = new Date(macro.lastResetAt);
+    if (Number.isNaN(lastDate.getTime())) {
+      return { ...macro, lastResetAt: now.toISOString() };
+    }
+    const currentPeriod = getPeriodKey(now, macro.recurrence);
+    const lastPeriod = getPeriodKey(lastDate, macro.recurrence);
+    if (currentPeriod !== lastPeriod) {
+      return {
+        ...macro,
+        lastResetAt: now.toISOString(),
+        micros: macro.micros.map((micro) => ({ ...micro, done: false })),
+      };
+    }
+    return macro;
+  });
 }

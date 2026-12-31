@@ -1,7 +1,7 @@
 "use client";
 
 import { Trophy } from "@phosphor-icons/react";
-import { getMacroStats, TIER_ORDER, TIERS } from "@/lib/data";
+import { getMacroStats, macroHasAchievement, TIER_ORDER, TIERS } from "@/lib/data";
 import { MacroIcon } from "@/lib/icons";
 import type { MacroObjective, ThemeMode } from "@/lib/types";
 
@@ -18,11 +18,12 @@ export function AchievementsView({
   onPreviewToast,
   onSelectMacro,
 }: AchievementsViewProps) {
-  const unlocked = macros.filter((m) => getMacroStats(m).completed);
+  const achievementMacros = macros.filter(macroHasAchievement);
+  const unlocked = achievementMacros.filter((m) => getMacroStats(m).completed);
   const surface = mode === "dark" ? "acrylic-dark" : "acrylic-gray";
   const surfaceStrong = mode === "dark" ? "acrylic-dark-strong" : "acrylic-gray-strong";
 
-  const previewTarget = unlocked[0] ?? macros[0];
+  const previewTarget = unlocked[0] ?? achievementMacros[0];
 
   return (
     <div className="px-5 space-y-4">
@@ -33,7 +34,7 @@ export function AchievementsView({
               Sala de Conquistas
             </div>
             <div className="text-2xl font-semibold tabular-nums mt-0.5">
-              {unlocked.length} / {macros.length}
+              {unlocked.length} / {achievementMacros.length}
             </div>
           </div>
           {previewTarget && (
@@ -70,61 +71,67 @@ export function AchievementsView({
         </div>
       </div>
 
-      <div className="space-y-2.5">
-        {macros.map((macro) => {
-          const stats = getMacroStats(macro);
-          const tier = TIERS[macro.tier];
+      {achievementMacros.length === 0 ? (
+        <div className={`rounded-[24px] p-6 text-center text-xs opacity-70 ${surface}`}>
+          Nenhum macro-objetivo possui conquista ativa ainda. Ative a opção &ldquo;Possui conquista&rdquo; ao criar ou editar um macro.
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {achievementMacros.map((macro) => {
+            const stats = getMacroStats(macro);
+            const tier = TIERS[macro.tier];
 
-          return (
-            <button
-              key={macro.id}
-              type="button"
-              onClick={() => onSelectMacro(macro.id)}
-              className={`w-full text-left rounded-[24px] p-4 flex items-center gap-3.5 transition-all active:scale-[0.98] ${
-                stats.completed ? surfaceStrong : `${surface} opacity-70`
-              }`}
-            >
-              <div
-                className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 border"
-                style={{
-                  background: tier.bg,
-                  color: tier.color,
-                  borderColor: tier.border,
-                }}
-              >
-                {stats.completed ? (
-                  <Trophy size={22} weight="fill" />
-                ) : (
-                  <MacroIcon name={macro.icon} size={22} weight="regular" />
-                )}
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-semibold" style={{ color: tier.color }}>
-                    {tier.label}
-                  </span>
-                  <span className="text-xs opacity-60 tabular-nums">
-                    {stats.done}/{stats.total}
-                  </span>
-                </div>
-                <div className="text-sm font-semibold truncate mt-0.5">{macro.title}</div>
-                <div className="text-xs opacity-60 mt-0.5">
-                  Dificuldade: {tier.difficulty}
-                </div>
-              </div>
-
-              <span
-                className={`text-xs font-semibold font-mono tabular-nums shrink-0 ${
-                  stats.completed ? "text-emerald-400" : "opacity-60"
+            return (
+              <button
+                key={macro.id}
+                type="button"
+                onClick={() => onSelectMacro(macro.id)}
+                className={`w-full text-left rounded-[24px] p-4 flex items-center gap-3.5 transition-all active:scale-[0.98] ${
+                  stats.completed ? surfaceStrong : `${surface} opacity-75`
                 }`}
               >
-                {stats.completed ? "✓" : `${stats.pct}%`}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                <div
+                  className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 border"
+                  style={{
+                    background: tier.bg,
+                    color: tier.color,
+                    borderColor: tier.border,
+                  }}
+                >
+                  {stats.completed ? (
+                    <Trophy size={22} weight="fill" />
+                  ) : (
+                    <MacroIcon name={macro.icon} size={22} weight="regular" />
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-semibold" style={{ color: tier.color }}>
+                      {tier.label}
+                    </span>
+                    <span className="text-xs opacity-60 tabular-nums">
+                      {stats.done}/{stats.total}
+                    </span>
+                  </div>
+                  <div className="text-sm font-semibold truncate mt-0.5">{macro.title}</div>
+                  <div className="text-xs opacity-60 mt-0.5">
+                    Dificuldade: {tier.difficulty}
+                  </div>
+                </div>
+
+                <span
+                  className={`text-xs font-semibold font-mono tabular-nums shrink-0 ${
+                    stats.completed ? "text-emerald-400" : "opacity-60"
+                  }`}
+                >
+                  {stats.completed ? "✓" : `${stats.pct}%`}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

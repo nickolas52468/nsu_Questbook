@@ -24,12 +24,12 @@ const SLIDES = [
   {
     key: "welcome",
     badge: "Bem-vindo",
-    title: "Seus objetivos em círculos minimalistas",
+    title: "Seus objetivos em cards minimalistas",
     description:
-      "Organize grandes metas no topo da tela em scroll horizontal. Cada macro-objetivo tem ícone Phosphor, cor própria e anel que preenche no sentido horário.",
+      "Cada macro-objetivo aparece em um card com anel circular de progresso horário e ícone Phosphor. Toque para abrir seus micro-objetivos e segure ou clique direito para editar ou apagar.",
     color: "#38bdf8",
     Icon: Target,
-    highlights: ["Visual inspirado no PS5 e GTA VI", "Superfícies acrílicas com blur profundo"],
+    highlights: ["Com data final ou recorrente (diário/semanal/mensal)", "Conquista opcional por macro-objetivo"],
   },
   {
     key: "micros",

@@ -2,6 +2,10 @@ export type ThemeMode = "dark" | "gray";
 
 export type TierKey = "Platina" | "Ouro" | "Prata" | "Bronze" | "Ferro";
 
+export type MacroScheduleType = "deadline" | "recurring";
+
+export type RecurrencePeriod = "daily" | "weekly" | "monthly";
+
 export type MacroIconKey =
   | "gamepad"
   | "rocket"
@@ -29,7 +33,11 @@ export interface MacroObjective {
   icon: MacroIconKey;
   color: string;
   tier: TierKey;
+  hasAchievement?: boolean;
+  scheduleType?: MacroScheduleType;
   dueDate?: string;
+  recurrence?: RecurrencePeriod;
+  lastResetAt?: string;
   micros: MicroObjective[];
 }
 

@@ -6,10 +6,10 @@ App **mobile-first** em **Next.js** para acompanhar objetivos e conquistas com v
 
 ## Resumo do Projeto
 
-- **Macro-objetivos em círculos no topo:** scroll horizontal estilo *Status do WhatsApp* (maiores), com título abaixo, ícone selecionável do **Phosphor Icons**, cor customizável e anel de progresso preenchendo no sentido horário (*clockwise*).
-- **Micro-objetivos com datas opcionais:** adicione, conclua ou remova passos dentro de cada macro sem linguagem de XP ou níveis artificiais.
-- **Conquistas por dificuldade (5 níveis):** **Platina, Ouro, Prata, Bronze e Ferro**, desbloqueadas ao concluir todos os micro-objetivos de um macro.
-- **Animação estilo Xbox:** ao desbloquear uma conquista, uma pílula acrílica surge na parte inferior central, expande revelando o troféu e recolhe suavemente.
+- **Macro-objetivos em cards verticais:** anel de progresso circular preenchendo no sentido horário (*clockwise*) com ícone **Phosphor** à esquerda e título/status à direita. Ao tocar no card, abre a tela dedicada com os micro-objetivos.
+- **Data final ou recorrente:** cada macro pode ter prazo opcional ou resetar automaticamente todas as suas micros no período programado (**diário, semanal ou mensal**).
+- **Editar e apagar por menu contextual:** clique direito (desktop) ou toque longo (mobile) em qualquer macro ou micro abre o menu com **Editar** e **Apagar**.
+- **Conquistas opcionais (5 níveis):** escolha se o macro possui conquista (**Platina, Ouro, Prata, Bronze ou Ferro**). Ao concluir todas as micros, a animação estilo Xbox celebra o marco.
 - **Dois temas:** **Azul Índigo (modo escuro)** e **Cinza 80% (modo claro)**, ambos com `backdrop-filter: blur`.
 - **Persistência local:** tudo é salvo automaticamente no `localStorage`.
 
