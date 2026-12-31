@@ -7,10 +7,8 @@ import {
   CalendarBlank,
   CaretRight,
   Check,
-  Info,
-  Moon,
+  Gear,
   Plus,
-  Sun,
   Target,
   Trophy,
 } from "@phosphor-icons/react";
@@ -30,6 +28,7 @@ import type {
   MicroObjective,
   RecurrencePeriod,
   ThemeMode,
+  ThemePreference,
   TierKey,
 } from "@/lib/types";
 import { AchievementsView } from "./AchievementsView";
@@ -38,6 +37,7 @@ import { MacroModal } from "./MacroModal";
 import { MacroRing } from "./MacroRing";
 import { MicroModal } from "./MicroModal";
 import { OnboardingCarousel } from "./OnboardingCarousel";
+import { SettingsModal } from "./SettingsModal";
 import { XboxToast } from "./XboxToast";
 
 const STORAGE_KEY = "nsu_questbook_macros_v1";
@@ -55,19 +55,18 @@ const LONG_PRESS_MS = 500;
 
 export function QuestbookApp() {
   const [hydrated, setHydrated] = useState(false);
-  const [mode, setMode] = useState<ThemeMode>("dark");
+  const [themePreference, setThemePreference] = useState<ThemePreference>("auto");
+  const [systemMode, setSystemMode] = useState<ThemeMode>("dark");
   const [tab, setTab] = useState<TabKey>("goals");
   const [macros, setMacros] = useState<MacroObjective[]>([]);
   const [activeMacroId, setActiveMacroId] = useState<string | null>(null);
   const [tutorialStep, setTutorialStep] = useState<TutorialStep>("intro");
 
-  // Quick-add micro state
-  const [microTitle, setMicroTitle] = useState("");
-  const [microDate, setMicroDate] = useState("");
-
   // Modals
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [macroModalOpen, setMacroModalOpen] = useState(false);
   const [editingMacro, setEditingMacro] = useState<MacroObjective | null>(null);
+  const [microModalOpen, setMicroModalOpen] = useState(false);
   const [editingMicro, setEditingMicro] = useState<{
     macroId: string;
     micro: MicroObjective;
@@ -82,12 +81,22 @@ export function QuestbookApp() {
   const [toastMacro, setToastMacro] = useState<MacroObjective | null>(null);
   const [toastKey, setToastKey] = useState(0);
 
+  // Track OS color scheme for "auto" theme mode
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => setSystemMode(mq.matches ? "dark" : "gray");
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
   // Load persisted state and apply recurring resets
   useEffect(() => {
     try {
       const savedTheme = window.localStorage.getItem(THEME_KEY);
-      if (savedTheme === "dark" || savedTheme === "gray") {
-        setMode(savedTheme);
+      if (savedTheme === "auto" || savedTheme === "dark" || savedTheme === "gray") {
+        setThemePreference(savedTheme);
       }
 
       const savedMacrosRaw = window.localStorage.getItem(STORAGE_KEY);
@@ -96,8 +105,7 @@ export function QuestbookApp() {
       if (savedMacrosRaw) {
         const parsed = JSON.parse(savedMacrosRaw) as MacroObjective[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const refreshed = applyRecurringResets(parsed);
-          setMacros(refreshed);
+          setMacros(applyRecurringResets(parsed));
           setTutorialStep("done");
           return;
         }
@@ -123,15 +131,15 @@ export function QuestbookApp() {
     }
   }, [macros, hydrated]);
 
-  // Persist theme
+  // Persist theme preference
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(THEME_KEY, mode);
+      window.localStorage.setItem(THEME_KEY, themePreference);
     } catch {
       // Ignore quota errors
     }
-  }, [mode, hydrated]);
+  }, [themePreference, hydrated]);
 
   // Persist onboarding completion
   useEffect(() => {
@@ -144,6 +152,8 @@ export function QuestbookApp() {
       }
     }
   }, [tutorialStep, hydrated]);
+
+  const mode: ThemeMode = themePreference === "auto" ? systemMode : themePreference;
 
   function clearLongPress() {
     if (longPressTimerRef.current) {
@@ -184,7 +194,12 @@ export function QuestbookApp() {
     return (
       <OnboardingCarousel
         mode={mode}
-        onToggleMode={() => setMode((prev) => (prev === "dark" ? "gray" : "dark"))}
+        onToggleMode={() =>
+          setThemePreference((prev) => {
+            const current = prev === "auto" ? systemMode : prev;
+            return current === "dark" ? "gray" : "dark";
+          })
+        }
         onFinish={() => setTutorialStep("create_macro")}
         onSkipAll={() => setTutorialStep("done")}
       />
@@ -194,10 +209,21 @@ export function QuestbookApp() {
   const activeMacro = activeMacroId ? macros.find((m) => m.id === activeMacroId) ?? null : null;
   const surface = mode === "dark" ? "acrylic-dark" : "acrylic-gray";
   const surfaceStrong = mode === "dark" ? "acrylic-dark-strong" : "acrylic-gray-strong";
+  const showDetail = tab === "goals" && activeMacro !== null;
 
   function triggerXboxToast(macro: MacroObjective) {
     setToastMacro(macro);
     setToastKey((prev) => prev + 1);
+  }
+
+  function handleFabClick() {
+    if (showDetail && activeMacro) {
+      setEditingMicro(null);
+      setMicroModalOpen(true);
+    } else {
+      setEditingMacro(null);
+      setMacroModalOpen(true);
+    }
   }
 
   function handleToggleMicro(macroId: string, microId: string) {
@@ -234,35 +260,31 @@ export function QuestbookApp() {
     );
   }
 
-  function handleSaveMicro(payload: { id: string; title: string; date?: string }) {
-    if (!editingMicro) return;
-    setMacros((prev) =>
-      prev.map((m) =>
-        m.id === editingMicro.macroId
-          ? {
-              ...m,
-              micros: m.micros.map((item) =>
-                item.id === payload.id
-                  ? { ...item, title: payload.title, date: payload.date }
-                  : item
-              ),
-            }
-          : m
-      )
-    );
-  }
+  function handleSaveMicro(payload: { id?: string; title: string; date?: string }) {
+    if (payload.id && editingMicro) {
+      setMacros((prev) =>
+        prev.map((m) =>
+          m.id === editingMicro.macroId
+            ? {
+                ...m,
+                micros: m.micros.map((item) =>
+                  item.id === payload.id
+                    ? { ...item, title: payload.title, date: payload.date }
+                    : item
+                ),
+              }
+            : m
+        )
+      );
+      return;
+    }
 
-  function handleAddMicro(e: React.FormEvent) {
-    e.preventDefault();
     if (!activeMacro) return;
-    const trimmed = microTitle.trim();
-    if (!trimmed) return;
-
     const newMicro: MicroObjective = {
       id: `micro-${Date.now()}`,
-      title: trimmed,
+      title: payload.title,
       done: false,
-      date: microDate || undefined,
+      date: payload.date,
     };
 
     setMacros((prev) =>
@@ -270,8 +292,6 @@ export function QuestbookApp() {
         m.id === activeMacro.id ? { ...m, micros: [...m.micros, newMicro] } : m
       )
     );
-    setMicroTitle("");
-    setMicroDate("");
 
     if (tutorialStep === "create_micro") {
       setTutorialStep("done");
@@ -373,7 +393,9 @@ export function QuestbookApp() {
 
   const activeStats = activeMacro ? getMacroStats(activeMacro) : null;
   const activeTier = activeMacro ? TIERS[activeMacro.tier] : null;
-  const showDetail = tab === "goals" && activeMacro !== null;
+  const highlightFab =
+    (tutorialStep === "create_macro" && tab === "goals" && !showDetail) ||
+    (tutorialStep === "create_micro" && showDetail);
 
   return (
     <div
@@ -381,8 +403,8 @@ export function QuestbookApp() {
         mode === "dark" ? "bg-indigo-theme" : "bg-gray80-theme"
       }`}
     >
-      <main className="mx-auto w-full max-w-[460px] min-h-screen relative pb-28 pt-6 flex flex-col gap-5">
-        {/* Header */}
+      <main className="mx-auto w-full max-w-[460px] min-h-screen relative pb-36 pt-6 flex flex-col gap-5">
+        {/* Minimal Header with Settings Button */}
         <header className="flex items-center justify-between px-5 gap-3">
           {showDetail ? (
             <button
@@ -404,50 +426,21 @@ export function QuestbookApp() {
             </div>
           )}
 
-          <div className="flex items-center gap-2 shrink-0">
-            {!showDetail && (
-              <button
-                type="button"
-                onClick={() => setTutorialStep("intro")}
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition active:scale-95 ${surface}`}
-                title="Ver apresentação e tutorial"
-                aria-label="Ver apresentação e tutorial"
-              >
-                <Info size={18} weight="duotone" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setMode((prev) => (prev === "dark" ? "gray" : "dark"))}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition active:scale-95 ${surface}`}
-              title={mode === "dark" ? "Mudar para Cinza 80%" : "Mudar para Azul Índigo"}
-              aria-label="Alternar tema"
-            >
-              {mode === "dark" ? <Sun size={18} weight="duotone" /> : <Moon size={18} weight="duotone" />}
-            </button>
-            {!showDetail && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingMacro(null);
-                  setModalOpenWithMacro();
-                }}
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition active:scale-95 ${surface} ${
-                  tutorialStep === "create_macro" ? "coach-highlight" : ""
-                }`}
-                title="Novo macro-objetivo"
-                aria-label="Novo macro-objetivo"
-              >
-                <Plus size={18} weight="bold" />
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className={`w-10 h-10 rounded-full flex items-center justify-center transition active:scale-95 shrink-0 ${surface}`}
+            title="Configurações"
+            aria-label="Abrir configurações"
+          >
+            <Gear size={19} weight="duotone" />
+          </button>
         </header>
 
         {/* Guided Tutorial Banners */}
         {tutorialStep === "create_macro" && tab === "goals" && !showDetail && (
           <section className="px-5">
-            <div className={`rounded-[24px] p-4 space-y-2.5 border border-sky-400/50 ${surfaceStrong}`}>
+            <div className={`rounded-[24px] p-4 space-y-1.5 border border-sky-400/50 ${surfaceStrong}`}>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] uppercase tracking-wider font-semibold text-sky-400">
                   Tutorial • Passo 1 de 2
@@ -461,21 +454,8 @@ export function QuestbookApp() {
                 </button>
               </div>
               <p className="text-sm font-medium leading-snug">
-                Crie seu primeiro <strong>macro-objetivo</strong> (com data final ou recorrente, e conquista opcional).
+                Toque no botão <strong>+</strong> no canto inferior direito para criar seu primeiro macro-objetivo.
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingMacro(null);
-                  setMacroModalOpen(true);
-                }}
-                className={`px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition active:scale-95 ${
-                  mode === "dark" ? "bg-white text-indigo-950" : "bg-indigo-950 text-white"
-                }`}
-              >
-                <Plus size={14} weight="bold" />
-                Criar macro-objetivo
-              </button>
             </div>
           </section>
         )}
@@ -496,7 +476,7 @@ export function QuestbookApp() {
                 </button>
               </div>
               <p className="text-sm font-medium leading-snug">
-                Adicione um <strong>micro-objetivo</strong> abaixo. Dica: segure ou clique com o botão direito em qualquer item para editar ou apagar.
+                Toque no botão <strong>+</strong> no canto inferior direito para adicionar um micro-objetivo. Dica: segure ou clique direito em qualquer item para editar ou apagar.
               </p>
             </div>
           </section>
@@ -506,7 +486,6 @@ export function QuestbookApp() {
           showDetail && activeMacro && activeStats && activeTier ? (
             /* Macro Detail Page with Micro-objectives */
             <div className="px-5 space-y-5">
-              {/* Macro Summary Card (also supports right-click / long-press to edit/delete) */}
               <section
                 onContextMenu={(e) => {
                   e.preventDefault();
@@ -557,27 +536,27 @@ export function QuestbookApp() {
                       {activeMacro.title}
                     </h2>
                     <div className="text-xs opacity-65 tabular-nums">
-                      {activeStats.done} de {activeStats.total} concluído{activeStats.done === 1 ? "" : "s"} • {activeStats.pct}%
+                      {activeStats.done} de {activeStats.total} concluído
+                      {activeStats.done === 1 ? "" : "s"} • {activeStats.pct}%
                     </div>
                   </div>
                 </div>
               </section>
 
-              {/* Micro-objectives list */}
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs uppercase tracking-wider opacity-60 font-medium">
                     Micro-objetivos
                   </span>
                   <span className="text-[11px] opacity-50">
-                    Toque longo / clique direito para opções
+                    Toque longo / clique direito
                   </span>
                 </div>
 
                 <div className="space-y-2.5">
                   {activeMacro.micros.length === 0 ? (
                     <div className={`rounded-[22px] p-5 text-center text-xs opacity-70 ${surface}`}>
-                      Nenhum micro-objetivo ainda. Adicione o primeiro passo abaixo.
+                      Nenhum micro-objetivo ainda. Use o botão <strong>+</strong> para adicionar.
                     </div>
                   ) : (
                     activeMacro.micros.map((micro) => (
@@ -649,40 +628,6 @@ export function QuestbookApp() {
                     ))
                   )}
                 </div>
-
-                {/* Quick-add micro-objective form */}
-                <form
-                  onSubmit={handleAddMicro}
-                  className={`rounded-[24px] p-2.5 pl-4 flex items-center gap-2 ${surface} ${
-                    tutorialStep === "create_micro" ? "coach-highlight" : ""
-                  }`}
-                >
-                  <input
-                    type="text"
-                    value={microTitle}
-                    onChange={(e) => setMicroTitle(e.target.value)}
-                    placeholder="Adicionar micro-objetivo..."
-                    className="flex-1 min-w-0 bg-transparent text-xs outline-none placeholder:opacity-55"
-                    autoFocus={tutorialStep === "create_micro"}
-                  />
-                  <input
-                    type="date"
-                    value={microDate}
-                    onChange={(e) => setMicroDate(e.target.value)}
-                    className="w-[104px] bg-transparent text-[11px] opacity-70 outline-none shrink-0"
-                    title="Data opcional de conclusão"
-                    aria-label="Data opcional de conclusão"
-                  />
-                  <button
-                    type="submit"
-                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition ${
-                      mode === "dark" ? "bg-white text-indigo-950" : "bg-indigo-950 text-white"
-                    }`}
-                    aria-label="Adicionar micro-objetivo"
-                  >
-                    <Plus size={14} weight="bold" />
-                  </button>
-                </form>
               </section>
             </div>
           ) : (
@@ -696,30 +641,16 @@ export function QuestbookApp() {
                   <div className="space-y-1">
                     <h2 className="text-lg font-semibold">Comece seu primeiro objetivo</h2>
                     <p className="text-xs opacity-70 leading-relaxed">
-                      Tudo que você criar aqui fica salvo localmente no seu dispositivo.
+                      Use o botão <strong>+</strong> no canto inferior direito para criar um macro-objetivo. Tudo fica salvo localmente.
                     </p>
                   </div>
-                  <div className="flex flex-col gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingMacro(null);
-                        setMacroModalOpen(true);
-                      }}
-                      className={`w-full py-3 rounded-full text-sm font-semibold active:scale-[0.98] transition ${
-                        mode === "dark" ? "bg-white text-indigo-950" : "bg-indigo-950 text-white"
-                      }`}
-                    >
-                      Criar meu primeiro macro
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleLoadExamples}
-                      className="text-xs opacity-60 hover:opacity-100 py-1.5 transition"
-                    >
-                      Ou carregar dados de exemplo
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLoadExamples}
+                    className="text-xs opacity-65 hover:opacity-100 py-1.5 transition"
+                  >
+                    Ou carregar dados de exemplo
+                  </button>
                 </div>
               ) : (
                 <>
@@ -755,7 +686,6 @@ export function QuestbookApp() {
                         }}
                         className={`w-full text-left rounded-[26px] p-4 flex items-center gap-4 transition-all active:scale-[0.98] select-none ${surface}`}
                       >
-                        {/* Left: Circular fill + Phosphor icon */}
                         <MacroRing
                           icon={macro.icon}
                           color={macro.color}
@@ -767,7 +697,6 @@ export function QuestbookApp() {
                           }
                         />
 
-                        {/* Right: Title & Metadata */}
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="text-base font-semibold leading-tight truncate">
                             {macro.title}
@@ -822,6 +751,28 @@ export function QuestbookApp() {
         )}
       </main>
 
+      {/* Bottom-right Floating Action Button (+ macro on list, + micro on detail) */}
+      {tab === "goals" && (
+        <div className="fixed bottom-[88px] left-1/2 -translate-x-1/2 w-full max-w-[460px] pointer-events-none z-30 px-5 flex justify-end">
+          <button
+            type="button"
+            onClick={handleFabClick}
+            className={`pointer-events-auto w-14 h-14 rounded-full flex items-center justify-center shadow-2xl border transition active:scale-90 ${surfaceStrong} ${
+              highlightFab ? "coach-highlight" : ""
+            }`}
+            style={{
+              background:
+                mode === "dark" ? "rgba(255, 255, 255, 0.92)" : "rgba(20, 24, 43, 0.92)",
+              color: mode === "dark" ? "#0b0e2d" : "#ffffff",
+            }}
+            title={showDetail ? "Adicionar micro-objetivo" : "Adicionar macro-objetivo"}
+            aria-label={showDetail ? "Adicionar micro-objetivo" : "Adicionar macro-objetivo"}
+          >
+            <Plus size={24} weight="bold" />
+          </button>
+        </div>
+      )}
+
       {/* Xbox-style Achievement Unlock Toast */}
       <XboxToast macro={toastMacro} triggerKey={toastKey} />
 
@@ -848,6 +799,7 @@ export function QuestbookApp() {
               macroId: contextTarget.macroId,
               micro: contextTarget.micro,
             });
+            setMicroModalOpen(true);
           }
         }}
         onDelete={() => {
@@ -860,6 +812,16 @@ export function QuestbookApp() {
         }}
       />
 
+      {/* Settings Modal (Theme selector + Replay onboarding) */}
+      <SettingsModal
+        open={settingsOpen}
+        mode={mode}
+        preference={themePreference}
+        onChangePreference={setThemePreference}
+        onReplayOnboarding={() => setTutorialStep("intro")}
+        onClose={() => setSettingsOpen(false)}
+      />
+
       {/* Create / Edit Macro Modal */}
       <MacroModal
         open={macroModalOpen}
@@ -869,12 +831,15 @@ export function QuestbookApp() {
         onSave={handleSaveMacro}
       />
 
-      {/* Edit Micro Modal */}
+      {/* Create / Edit Micro Modal */}
       <MicroModal
-        open={editingMicro !== null}
+        open={microModalOpen}
         mode={mode}
         micro={editingMicro?.micro ?? null}
-        onClose={() => setEditingMicro(null)}
+        onClose={() => {
+          setMicroModalOpen(false);
+          setEditingMicro(null);
+        }}
         onSave={handleSaveMicro}
       />
 
@@ -913,8 +878,4 @@ export function QuestbookApp() {
       </div>
     </div>
   );
-
-  function setModalOpenWithMacro() {
-    setMacroModalOpen(true);
-  }
 }

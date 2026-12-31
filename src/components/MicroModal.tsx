@@ -7,22 +7,27 @@ import type { MicroObjective, ThemeMode } from "@/lib/types";
 interface MicroModalProps {
   open: boolean;
   mode: ThemeMode;
-  micro: MicroObjective | null;
+  micro?: MicroObjective | null;
   onClose: () => void;
-  onSave: (payload: { id: string; title: string; date?: string }) => void;
+  onSave: (payload: { id?: string; title: string; date?: string }) => void;
 }
 
-export function MicroModal({ open, mode, micro, onClose, onSave }: MicroModalProps) {
+export function MicroModal({ open, mode, micro = null, onClose, onSave }: MicroModalProps) {
   const [title, setTitle] = useState("");
   const [date, setDate] = useState("");
 
   useEffect(() => {
-    if (!open || !micro) return;
-    setTitle(micro.title);
-    setDate(micro.date || "");
+    if (!open) return;
+    if (micro) {
+      setTitle(micro.title);
+      setDate(micro.date || "");
+    } else {
+      setTitle("");
+      setDate("");
+    }
   }, [open, micro]);
 
-  if (!open || !micro) return null;
+  if (!open) return null;
 
   const surfaceStrong = mode === "dark" ? "acrylic-dark-strong" : "acrylic-gray-strong";
   const inputBg =
@@ -32,11 +37,10 @@ export function MicroModal({ open, mode, micro, onClose, onSave }: MicroModalPro
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!micro) return;
     const trimmed = title.trim();
     if (!trimmed) return;
     onSave({
-      id: micro.id,
+      id: micro?.id,
       title: trimmed,
       date: date || undefined,
     });
@@ -54,7 +58,9 @@ export function MicroModal({ open, mode, micro, onClose, onSave }: MicroModalPro
         className={`w-full max-w-[400px] rounded-[28px] p-5 space-y-4 ${surfaceStrong}`}
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold">Editar micro-objetivo</h3>
+          <h3 className="text-base font-semibold">
+            {micro ? "Editar micro-objetivo" : "Novo micro-objetivo"}
+          </h3>
           <button
             type="button"
             onClick={onClose}
@@ -70,7 +76,7 @@ export function MicroModal({ open, mode, micro, onClose, onSave }: MicroModalPro
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Descrição do micro-objetivo"
+            placeholder="Ex: Montar primeira fase jogável"
             className={`w-full rounded-2xl px-4 py-2.5 text-sm border outline-none transition focus:ring-2 focus:ring-sky-400/50 ${inputBg}`}
             autoFocus
           />
@@ -100,7 +106,7 @@ export function MicroModal({ open, mode, micro, onClose, onSave }: MicroModalPro
             mode === "dark" ? "bg-white text-indigo-950" : "bg-indigo-950 text-white"
           }`}
         >
-          Salvar alterações
+          {micro ? "Salvar alterações" : "Adicionar micro-objetivo"}
         </button>
       </form>
     </div>

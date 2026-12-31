@@ -1,5 +1,7 @@
 export type ThemeMode = "dark" | "gray";
 
+export type ThemePreference = "auto" | "dark" | "gray";
+
 export type TierKey = "Platina" | "Ouro" | "Prata" | "Bronze" | "Ferro";
 
 export type MacroScheduleType = "deadline" | "recurring";
