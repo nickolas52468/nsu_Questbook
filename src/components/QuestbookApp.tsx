@@ -227,26 +227,22 @@ export function QuestbookApp() {
   }
 
   function handleToggleMicro(macroId: string, microId: string) {
-    let unlockedMacro: MacroObjective | null = null;
+    const target = macros.find((m) => m.id === macroId);
+    if (!target) return;
+
+    const wasDone = getMacroStats(target).completed;
+    const nextMicros = target.micros.map((item) =>
+      item.id === microId ? { ...item, done: !item.done } : item
+    );
+    const updatedMacro: MacroObjective = { ...target, micros: nextMicros };
+    const isNowDone = getMacroStats(updatedMacro).completed;
 
     setMacros((prev) =>
-      prev.map((m) => {
-        if (m.id !== macroId) return m;
-        const wasDone = getMacroStats(m).completed;
-        const nextMicros = m.micros.map((item) =>
-          item.id === microId ? { ...item, done: !item.done } : item
-        );
-        const updated = { ...m, micros: nextMicros };
-        const isNowDone = getMacroStats(updated).completed;
-        if (!wasDone && isNowDone && macroHasAchievement(updated)) {
-          unlockedMacro = updated;
-        }
-        return updated;
-      })
+      prev.map((m) => (m.id === macroId ? updatedMacro : m))
     );
 
-    if (unlockedMacro) {
-      triggerXboxToast(unlockedMacro);
+    if (!wasDone && isNowDone && macroHasAchievement(updatedMacro)) {
+      triggerXboxToast(updatedMacro);
     }
   }
 
