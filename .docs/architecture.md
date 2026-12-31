@@ -62,6 +62,7 @@ interface MacroObjective {
 
 - `nsu_questbook_macros_v1`: lista completa de macro e micro-objetivos.
 - `nsu_questbook_theme_v1`: preferência de tema (`"dark"` ou `"gray"`).
+- `nsu_questbook_onboarding_done_v1`: indica se o usuário já concluiu/pulou a apresentação inicial e o tutorial de primeiro macro e micro-objetivo.
 
 ## Build e Deploy (GitHub Pages)
 

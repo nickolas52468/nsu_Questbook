@@ -18,10 +18,10 @@ Inspirado na minimalidade espacial da interface do **PS5** combinada com gradien
 
 | Token | Modo Escuro (Índigo) | Modo Claro (Cinza 80%) |
 | --- | --- | --- |
-| Surface | `rgba(24, 28, 72, 0.50)` | `rgba(255, 255, 255, 0.38)` |
-| Surface Strong | `rgba(18, 21, 58, 0.76)` | `rgba(255, 255, 255, 0.60)` |
-| Blur | `blur(24px–28px) saturate(160–180%)` | `blur(24px–28px) saturate(150–170%)` |
-| Borda | `1px solid rgba(255,255,255,0.14–0.18)` | `1px solid rgba(255,255,255,0.64–0.82)` |
+| Surface | `rgba(51, 51, 51, 0.20)` (cinza 20%, alfa 20%) | `rgba(204, 204, 204, 0.20)` (cinza 80%, alfa 20%) |
+| Surface Strong | `rgba(51, 51, 51, 0.20)` | `rgba(204, 204, 204, 0.20)` |
+| Blur | `blur(32px–38px) saturate(160–180%)` | `blur(32px–38px) saturate(150–170%)` |
+| Borda | `1px solid rgba(255,255,255,0.14–0.20)` | `1px solid rgba(255,255,255,0.58–0.74)` |
 
 ## 3. Geometria e Tipografia
 

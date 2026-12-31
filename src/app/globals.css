@@ -5,8 +5,8 @@
 /* Ambient theme backgrounds */
 .bg-indigo-theme {
   background:
-    radial-gradient(circle at 18% 10%, rgba(99, 102, 241, 0.42), transparent 46%),
-    radial-gradient(circle at 86% 20%, rgba(56, 189, 248, 0.24), transparent 42%),
+    radial-gradient(circle at 18% 10%, rgba(99, 102, 241, 0.44), transparent 46%),
+    radial-gradient(circle at 86% 20%, rgba(56, 189, 248, 0.26), transparent 42%),
     radial-gradient(circle at 76% 88%, rgba(236, 72, 153, 0.22), transparent 45%),
     radial-gradient(circle at 12% 78%, rgba(79, 70, 229, 0.30), transparent 48%),
     linear-gradient(165deg, #0b0e2d 0%, #121647 48%, #090b24 100%);
@@ -23,37 +23,40 @@
   color: #14182b;
 }
 
-/* Acrylic glassmorphism surfaces */
+/* Acrylic glassmorphism surfaces
+ * Dark: gray 20% (#333333) at 20% alpha + strong blur
+ * Light: gray 80% (#cccccc) at 20% alpha + strong blur
+ */
 .acrylic-dark {
-  background: rgba(24, 28, 72, 0.50);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  background: rgba(51, 51, 51, 0.20);
+  backdrop-filter: blur(32px) saturate(160%);
+  -webkit-backdrop-filter: blur(32px) saturate(160%);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 12px 36px rgba(4, 6, 28, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 36px rgba(4, 6, 28, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .acrylic-dark-strong {
-  background: rgba(18, 21, 58, 0.76);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 16px 48px rgba(4, 6, 28, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  background: rgba(51, 51, 51, 0.20);
+  backdrop-filter: blur(38px) saturate(180%);
+  -webkit-backdrop-filter: blur(38px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow: 0 16px 48px rgba(4, 6, 28, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.20);
 }
 
 .acrylic-gray {
-  background: rgba(255, 255, 255, 0.38);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.64);
-  box-shadow: 0 10px 30px rgba(20, 24, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  background: rgba(204, 204, 204, 0.20);
+  backdrop-filter: blur(32px) saturate(150%);
+  -webkit-backdrop-filter: blur(32px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  box-shadow: 0 10px 30px rgba(20, 24, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 .acrylic-gray-strong {
-  background: rgba(255, 255, 255, 0.60);
-  backdrop-filter: blur(28px) saturate(170%);
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.82);
-  box-shadow: 0 14px 36px rgba(20, 24, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  background: rgba(204, 204, 204, 0.20);
+  backdrop-filter: blur(38px) saturate(170%);
+  -webkit-backdrop-filter: blur(38px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.74);
+  box-shadow: 0 14px 36px rgba(20, 24, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -70,6 +73,21 @@
   transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.3s ease;
   transform: rotate(-90deg);
   transform-origin: 50% 50%;
+}
+
+/* Subtle tutorial highlight pulse */
+@keyframes coachPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.48);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(56, 189, 248, 0);
+  }
+}
+
+.coach-highlight {
+  animation: coachPulse 2s ease-in-out infinite;
+  border-color: rgba(56, 189, 248, 0.75) !important;
 }
 
 /* Xbox-style Achievement Unlock Animation */

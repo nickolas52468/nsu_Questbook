@@ -9,6 +9,7 @@ interface MacroCircleStripProps {
   macros: MacroObjective[];
   selectedId: string;
   mode: ThemeMode;
+  highlightAdd?: boolean;
   onSelect: (id: string) => void;
   onCreateNew: () => void;
 }
@@ -17,6 +18,7 @@ export function MacroCircleStrip({
   macros,
   selectedId,
   mode,
+  highlightAdd = false,
   onSelect,
   onCreateNew,
 }: MacroCircleStripProps) {
@@ -26,8 +28,8 @@ export function MacroCircleStrip({
   const circumference = 2 * Math.PI * radius;
 
   const trackColor = mode === "dark" ? "rgba(255,255,255,0.14)" : "rgba(20,24,43,0.12)";
-  const innerBg = mode === "dark" ? "rgba(18, 22, 58, 0.64)" : "rgba(255, 255, 255, 0.56)";
-  const addBorder = mode === "dark" ? "rgba(255,255,255,0.22)" : "rgba(20,24,43,0.18)";
+  const innerBg = mode === "dark" ? "rgba(51, 51, 51, 0.20)" : "rgba(204, 204, 204, 0.20)";
+  const addBorder = mode === "dark" ? "rgba(255,255,255,0.24)" : "rgba(20,24,43,0.20)";
 
   return (
     <div className="space-y-2">
@@ -121,7 +123,9 @@ export function MacroCircleStrip({
           className="flex flex-col items-center gap-2 shrink-0 w-[88px] snap-start transition-transform active:scale-95 focus:outline-none"
         >
           <div
-            className="w-[88px] h-[88px] rounded-full flex items-center justify-center border border-dashed backdrop-blur-md transition hover:opacity-100 opacity-75"
+            className={`w-[88px] h-[88px] rounded-full flex items-center justify-center border backdrop-blur-[32px] transition hover:opacity-100 ${
+              highlightAdd ? "coach-highlight border-solid opacity-100" : "border-dashed opacity-75"
+            }`}
             style={{ background: innerBg, borderColor: addBorder }}
           >
             <Plus size={28} weight="regular" />
