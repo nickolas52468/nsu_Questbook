@@ -15,11 +15,11 @@
 
 .bg-gray80-theme {
   background:
-    radial-gradient(circle at 16% 10%, rgba(255, 255, 255, 0.72), transparent 46%),
-    radial-gradient(circle at 84% 24%, rgba(165, 180, 252, 0.44), transparent 44%),
-    radial-gradient(circle at 72% 86%, rgba(244, 114, 182, 0.18), transparent 46%),
-    radial-gradient(circle at 18% 76%, rgba(148, 163, 184, 0.38), transparent 48%),
-    linear-gradient(165deg, #d6d8de 0%, #ccced6 52%, #c3c6cf 100%);
+    radial-gradient(circle at 16% 10%, rgba(255, 255, 255, 0.85), transparent 46%),
+    radial-gradient(circle at 84% 24%, rgba(199, 210, 254, 0.40), transparent 44%),
+    radial-gradient(circle at 72% 86%, rgba(251, 207, 232, 0.24), transparent 46%),
+    radial-gradient(circle at 18% 76%, rgba(226, 226, 226, 0.55), transparent 48%),
+    linear-gradient(165deg, #eaeaea 0%, #e2e2e2 52%, #dadada 100%);
   color: #14182b;
 }
 

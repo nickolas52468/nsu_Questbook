@@ -9,8 +9,8 @@ Inspirado na minimalidade espacial da interface do **PS5** combinada com gradien
 - Orbes atmosféricos suaves em índigo (`#6366f1`), sky (`#38bdf8`) e magenta (`#ec4899`) para dar profundidade sob o acrílico.
 - Texto principal: `#f4f6ff`
 
-### Modo Claro — Cinza 80%
-- Base em gradiente linear: `#d6d8de` → `#ccced6` → `#c3c6cf`
+### Modo Claro — Cinza Claro (`#e2e2e2`)
+- Base em gradiente linear: `#eaeaea` → `#e2e2e2` → `#dadada`
 - Orbes suaves em branco, lavanda e rosa translúcido.
 - Texto principal: `#14182b`
 

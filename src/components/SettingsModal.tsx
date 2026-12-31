@@ -32,8 +32,8 @@ const THEME_OPTIONS: {
   },
   {
     key: "gray",
-    label: "Cinza 80%",
-    desc: "Claro",
+    label: "Claro",
+    desc: "Base #e2e2e2",
     Icon: Sun,
   },
 ];
